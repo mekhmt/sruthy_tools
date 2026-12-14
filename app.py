@@ -20,7 +20,7 @@ from io import BytesIO
 
 
 # ==================================================
-# APPLICATION SETTINGS
+# PAGE CONFIG & LOGIN AUTHENTICATION
 # ==================================================
 
 st.set_page_config(
@@ -29,8 +29,57 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("Excel to Word Label Maker")
-st.write("Upload Excel, manually select worksheets and generate labels.")
+LOGIN_USERNAME = "sruthy"
+LOGIN_PASSWORD = "1992"
+
+if "authenticated" not in st.session_state:
+    st.session_state.authenticated = False
+
+
+def show_login_page():
+    _, center_col, _ = st.columns([1, 1.5, 1])
+    with center_col:
+        st.title("🔐 Login")
+        st.write("Excel to Word Label Maker")
+
+        with st.form("login_form"):
+            username = st.text_input("Username")
+            password = st.text_input("Password", type="password")
+            submit = st.form_submit_button(
+                "Login",
+                type="primary",
+                use_container_width=True
+            )
+
+            if submit:
+                if (
+                    username.strip() == LOGIN_USERNAME
+                    and password == LOGIN_PASSWORD
+                ):
+                    st.session_state.authenticated = True
+                    st.rerun()
+                else:
+                    st.error("Invalid username or password.")
+
+
+if not st.session_state.authenticated:
+    show_login_page()
+    st.stop()
+
+
+# ==================================================
+# APPLICATION HEADER & SETTINGS
+# ==================================================
+
+header_col1, header_col2 = st.columns([6, 1])
+with header_col1:
+    st.title("Excel to Word Label Maker")
+    st.write("Upload Excel, manually select worksheets and generate labels.")
+with header_col2:
+    st.write("")
+    if st.button("Logout", use_container_width=True):
+        st.session_state.authenticated = False
+        st.rerun()
 
 COD_RATE = 100
 MAX_COUNT_PER_LABEL = 5
