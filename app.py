@@ -2,6 +2,7 @@ import os
 import re
 import math
 import zipfile
+from collections import Counter
 import streamlit as st
 import pandas as pd
 from docx import Document
@@ -151,6 +152,51 @@ def clean_house_no(value):
         return str(int(value))
 
     return str(value).strip()
+
+
+def normalize_mobile(value):
+    """Normalizes a mobile number string for duplicate comparison."""
+    text = clean_value(value)
+    if not text:
+        return ""
+    return re.sub(r"[\s\-\.]", "", text)
+
+
+def mark_duplicate_mobiles(records, mapping):
+    """
+    Checks MOBILE 1 and MOBILE 2 across all rows in a worksheet.
+    If a number appears more than once anywhere in MOBILE 1 or MOBILE 2
+    (including same number in MOBILE 1 and MOBILE 2 of the same row),
+    marks '_is_duplicate_mobile' as True on every matching row.
+    """
+    mobile1_col = mapping["mobile1"]
+    mobile2_col = mapping["mobile2"]
+
+    counts = Counter()
+    row_numbers = []
+
+    for record in records:
+        nums = []
+        m1 = normalize_mobile(get_column_value(record, mobile1_col))
+        m2 = normalize_mobile(get_column_value(record, mobile2_col))
+
+        if m1:
+            nums.append(m1)
+            counts[m1] += 1
+        if m2:
+            nums.append(m2)
+            counts[m2] += 1
+
+        row_numbers.append(nums)
+
+    duplicate_row_count = 0
+    for record, nums in zip(records, row_numbers):
+        is_dup = any(counts[n] > 1 for n in nums)
+        record["_is_duplicate_mobile"] = is_dup
+        if is_dup:
+            duplicate_row_count += 1
+
+    return duplicate_row_count
 
 
 def parse_sheet_date(sheet_name):
@@ -488,6 +534,7 @@ def fill_label(cell, record, mapping):
     mobile1 = get_column_value(record, mapping["mobile1"])
     mobile2 = get_column_value(record, mapping["mobile2"])
     serial = get_column_value(record, mapping["serial"])
+    is_dup_mobile = bool(record.get("_is_duplicate_mobile", False))
 
     if "_split_count" in record:
         total_count = record["_split_count"]
@@ -556,14 +603,25 @@ def fill_label(cell, record, mapping):
     if line3:
         add_label_paragraph(cell, line3)
 
+    # Always show MOB line ('MOB: -' if no mobile number)
     if mobile:
         add_label_paragraph(cell, f"MOB:{mobile}")
+    else:
+        add_label_paragraph(cell, "MOB: -")
 
-    # SL NO in RED, 10 pt
+    # SL NO in RED, 10 pt (append ' - D' if duplicate mobile number)
     if serial:
+        serial_text = f"{serial} - D" if is_dup_mobile else serial
         add_label_paragraph(
             cell,
-            serial,
+            serial_text,
+            size=SLNO_FONT_SIZE,
+            color="FF0000"
+        )
+    elif is_dup_mobile:
+        add_label_paragraph(
+            cell,
+            "D",
             size=SLNO_FONT_SIZE,
             color="FF0000"
         )
@@ -778,7 +836,7 @@ if excel_file:
         )
 
         st.dataframe(
-            combined_preview.head(10),
+            combined_preview,
             use_container_width=True
         )
 
@@ -931,6 +989,10 @@ if excel_file:
                 df_sheet = df_sheet.iloc[0:0]
 
             raw_records = df_sheet.to_dict("records")
+
+            # Mark duplicate mobile numbers within this tab BEFORE splitting counts
+            dup_mobile_rows = mark_duplicate_mobiles(raw_records, mapping)
+
             label_records = expand_records(raw_records, mapping)
 
             footer_date, folder_date = parse_sheet_date(sheet)
@@ -956,6 +1018,7 @@ if excel_file:
                 "Folder": folder_date,
                 "Word File": docx_filename,
                 "Excel Records": len(raw_records),
+                "Duplicate Mobiles": dup_mobile_rows,
                 "Total Labels": len(label_records),
                 "Pages": pages,
             })
@@ -1003,7 +1066,7 @@ if excel_file:
         st.info(
             "COD Amount = TOTAL COUNT × ₹100 | "
             "Counts above 5 are split evenly across multiple labels (max 5 per label) with the same SL NO. "
-            "All label text is UPPERCASE; footer remains normal case (8 pt)."
+            "Duplicate mobile numbers within a tab are marked with ' - D' on SL NO."
         )
 
         # ==========================================
